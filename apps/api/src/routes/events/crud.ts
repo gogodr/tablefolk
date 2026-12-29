@@ -11,6 +11,7 @@ import { requireUser } from "../../auth.js";
 import { db } from "../../db.js";
 import { AppError, forbidden, notFound } from "../../lib/errors.js";
 import { gameDto } from "../../lib/serialize.js";
+import { normalizePinnedGames } from "../../services/game-import.js";
 import { canManageEvent, eventInclude, serializeEventDetail } from "./shared.js";
 
 export async function eventCrudRoutes(app: FastifyInstance) {
@@ -66,6 +67,9 @@ export async function eventCrudRoutes(app: FastifyInstance) {
     if (!member) throw forbidden("You are not a member of this group.");
 
     const body = eventCreateSchema.parse(request.body);
+    const normalizedPins = body.pinnedGames && body.pinnedGames.length > 0
+      ? await normalizePinnedGames(body.pinnedGames)
+      : undefined;
 
     const event = await db().event.create({
       data: {
@@ -77,6 +81,9 @@ export async function eventCrudRoutes(app: FastifyInstance) {
         location: body.location ?? null,
         hostUserId: body.hostUserId ?? null,
         manualHeadcount: body.manualHeadcount ?? null,
+        ...(normalizedPins !== undefined
+          ? { pinnedGames: normalizedPins as unknown as Prisma.InputJsonValue }
+          : {}),
         rsvps: {
           create: {
             userId: user.id,
@@ -131,6 +138,9 @@ export async function eventCrudRoutes(app: FastifyInstance) {
     }
 
     const body = eventUpdateSchema.parse(request.body);
+    const normalizedPins = body.pinnedGames !== undefined
+      ? await normalizePinnedGames(body.pinnedGames)
+      : undefined;
 
     const updated = await db().event.update({
       where: { id: eventId },
@@ -142,6 +152,9 @@ export async function eventCrudRoutes(app: FastifyInstance) {
         ...(body.hostUserId !== undefined ? { hostUserId: body.hostUserId ?? null } : {}),
         ...(body.creatorId !== undefined ? { creatorId: body.creatorId ?? null } : {}),
         ...(body.manualHeadcount !== undefined ? { manualHeadcount: body.manualHeadcount ?? null } : {}),
+        ...(normalizedPins !== undefined
+          ? { pinnedGames: normalizedPins as unknown as Prisma.InputJsonValue }
+          : {}),
       },
       include: eventInclude,
     });

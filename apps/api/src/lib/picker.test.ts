@@ -931,5 +931,66 @@ describe("game night picker", () => {
       expect(names).toContain("Sagrada");
       expect(names).toContain("Hand-to-Hand Wombat");
     });
+
+    it("places a manual 'first' pinned game (e.g. Finish Exit) at the start and fills the rest", () => {
+      const result = planSessionLineup(diverseCollection, {
+        playerCount: 4,
+        totalMinutes: 180,
+        pinnedGames: [
+          {
+            id: "pin-exit",
+            source: "manual",
+            bggId: null,
+            name: "Completar Exit: La Cabaña",
+            estimatedMinutes: 40,
+            position: "first",
+            carrierDisplayName: "Carlos",
+          },
+        ],
+        random: () => 0.1,
+      });
+
+      expect(result.status).toBe("success");
+      expect(result.lineup.length).toBeGreaterThanOrEqual(2);
+      expect(result.lineup[0]?.isPinned).toBe(true);
+      expect(result.lineup[0]?.isManual).toBe(true);
+      expect(result.lineup[0]?.game.name).toBe("Completar Exit: La Cabaña");
+      expect(result.lineup[0]?.carrierDisplayName).toBe("Carlos");
+    });
+
+    it("keeps pinned 'main' game across all 3 Menu Trio options and emits soft warning on player mismatch", () => {
+      const largeCollection: GroupGame[] = [
+        ...diverseCollection,
+        { ...diverseCollection[1], bggId: 801, name: "Extra Main A", playingTime: 90 },
+        { ...diverseCollection[3], bggId: 802, name: "Extra Main B", playingTime: 100 },
+        { ...diverseCollection[2], bggId: 803, name: "Filler A", playingTime: 20 },
+        { ...diverseCollection[4], bggId: 804, name: "Filler B", playingTime: 25 },
+      ];
+
+      const trio = planSessionMenuTrio(largeCollection, {
+        playerCount: 6,
+        totalMinutes: 180,
+        pinnedGames: [
+          {
+            id: "pin-scooby",
+            source: "bgg",
+            bggId: 9991,
+            name: "Scooby-Doo! The Board Game",
+            estimatedMinutes: 45,
+            position: "main",
+            minPlayers: 1,
+            maxPlayers: 5,
+          },
+        ],
+        random: () => 0.25,
+      });
+
+      expect(trio.status).toBe("success");
+      expect(trio.options).toHaveLength(3);
+      for (const opt of trio.options) {
+        expect(opt.lineup.some((s) => s.game.name === "Scooby-Doo! The Board Game" && s.isPinned)).toBe(true);
+        expect(opt.pinWarnings?.some((w) => w.includes("1–5 players"))).toBe(true);
+      }
+    });
   });
 });

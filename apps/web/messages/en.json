@@ -884,5 +884,47 @@
     "filterCompleted": "🏁 Completed ({count})",
     "viewSummary": "View Game Night Summary →",
     "enterRoom": "Enter Game Night Room & Pick"
+  },
+  "pinnedGames": {
+    "title": "Pinned Games (Optional)",
+    "subtitle": "Must-play games for this session — from the group catalog, BGG, or manual entry.",
+    "addButton": "Pin a game",
+    "cancelAdd": "Close",
+    "remove": "Remove pinned game",
+    "positionLabel": "Order",
+    "minutesLabel": "Min",
+    "carrierPlaceholder": "Who brings it? (optional)",
+    "position": {
+      "first": "1st (Start with this)",
+      "main": "Main Game",
+      "flexible": "Flexible"
+    },
+    "source": {
+      "catalog": "Catalog",
+      "bgg": "BGG",
+      "manual": "Manual"
+    },
+    "tab": {
+      "catalog": "Group Catalog",
+      "bgg": "Search BGG",
+      "manual": "Manual Entry"
+    },
+    "catalogSearchPlaceholder": "Filter group games…",
+    "noCatalogMatches": "No matching games in this group's catalog.",
+    "alreadyPinned": "Pinned",
+    "bggSearchPlaceholder": "Search BoardGameGeek (won't add to your collection)…",
+    "searchingBgg": "Searching BGG…",
+    "bggSearchError": "Could not search BGG right now.",
+    "manualNamePlaceholder": "Game name (e.g. Finish Exit: The Cabin)",
+    "addManualButton": "Add",
+    "saving": "Saving pins…",
+    "saved": "Pinned games saved",
+    "saveError": "Could not update pinned games.",
+    "warningsTitle": "Heads up on pinned games",
+    "rolePinned": "📌 Pinned",
+    "rolePinnedFirst": "📌 Pinned · 1st Game",
+    "rolePinnedMain": "📌 Pinned · Main Event",
+    "manualGameNote": "Manual pinned game (no BGG entry)",
+    "pinnedBadgeCount": "📌 {count} pinned"
   }
 }

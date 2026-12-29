@@ -14,12 +14,14 @@ import type {
   GroupGame,
   Member,
   PickResult,
+  PinnedGame,
   SessionLineupResult,
   SessionMenuTrioResult,
 } from "@tablefolk/contracts";
 import { GameCard, cleanExpansionName, weightLabel, playerRange } from "@/components/game-card";
 import { GameDetailModal } from "@/components/game-detail-modal";
 import { GuestRsvpModal } from "@/components/guest-rsvp-modal";
+import { PinnedGamesEditor } from "@/components/pinned-games-editor";
 import { gameCoverSrc } from "@/lib/assets";
 import { useApi } from "@/lib/api";
 import { useQueryClient } from "@tanstack/react-query";
@@ -40,6 +42,7 @@ type Mode = "lineup" | "single";
 export function EventClient() {
   const tEvents = useTranslations("events");
   const tCard = useTranslations("gameCard");
+  const tPins = useTranslations("pinnedGames");
   const { groupId, eventId } = useParams<{ groupId: string; eventId: string }>();
   const { isLoaded, isSignedIn } = useAuth();
   const { user } = useUser();
@@ -55,6 +58,7 @@ export function EventClient() {
   const [loading, setLoading] = useState(() => !eventQuery.data?.event);
   const [error, setError] = useState("");
   const [savingOfficial, setSavingOfficial] = useState(false);
+  const [savingPins, setSavingPins] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
 
   const [mode, setMode] = useState<Mode>("lineup");
@@ -117,7 +121,9 @@ export function EventClient() {
     const map = new Map<number, string>();
     groupGamesList.forEach((g) => map.set(g.bggId, g.name));
     if (event?.officialPick) map.set(event.officialPick.bggId, event.officialPick.name);
-    event?.officialLineup?.forEach((s) => map.set(s.bggId, s.name));
+    event?.officialLineup?.forEach((s) => {
+      if (s.bggId !== null && s.bggId > 0) map.set(s.bggId, s.name);
+    });
     event?.playedGames?.forEach((g) => map.set(g.bggId, g.name));
     Object.entries(customGameNames).forEach(([id, name]) => map.set(Number(id), name));
     return map;
@@ -272,6 +278,29 @@ export function EventClient() {
     }
   }
 
+  async function handleUpdatePinnedGames(nextPins: PinnedGame[]) {
+    if (!event) return;
+    const prevEvent = event;
+    setEvent({ ...event, pinnedGames: nextPins });
+    setSavingPins(true);
+    setError("");
+    try {
+      const res = await api<{ event: EventDetail }>(`/v1/events/${eventId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ pinnedGames: nextPins }),
+      });
+      queryClient.setQueryData(queryKeys.eventDetail(eventId), res);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.groupEvents(groupId) });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.events });
+      setEvent(res.event);
+    } catch (cause) {
+      setEvent(prevEvent);
+      setError(cause instanceof Error ? cause.message : tPins("saveError"));
+    } finally {
+      setSavingPins(false);
+    }
+  }
+
   async function handlePlanLineup(reroll = false) {
     if (!playerCount || playerCount <= 0) return;
     setPicking(true);
@@ -279,7 +308,9 @@ export function EventClient() {
 
     try {
       const excludeBggIds = reroll && lineupResult?.lineup
-        ? lineupResult.lineup.map((s) => s.game.bggId)
+        ? lineupResult.lineup
+            .filter((s) => !s.isPinned && s.game.bggId > 0)
+            .map((s) => s.game.bggId)
         : [];
 
       const data = await api<SessionLineupResult>(`/v1/events/${eventId}/lineup`, {
@@ -418,7 +449,9 @@ export function EventClient() {
     if (event?.playedBggIds && event.playedBggIds.length > 0) {
       defaultIds.push(...event.playedBggIds);
     } else if (event?.officialLineup && event.officialLineup.length > 0) {
-      event.officialLineup.forEach((s) => defaultIds.push(s.bggId));
+      event.officialLineup.forEach((s) => {
+        if (s.bggId !== null && s.bggId > 0) defaultIds.push(s.bggId);
+      });
     } else if (event?.officialPickBggId) {
       defaultIds.push(event.officialPickBggId);
     }
@@ -637,10 +670,12 @@ export function EventClient() {
             lineup: lineupResult.lineup.map((s) => ({
               role: s.role,
               label: s.label,
-              bggId: s.game.bggId,
+              bggId: s.isManual || s.game.bggId <= 0 ? null : s.game.bggId,
               name: s.game.name,
               estimatedMinutes: s.estimatedMinutes,
-              carrierDisplayName: resolveCarrier(s.game.owners),
+              carrierDisplayName: s.carrierDisplayName ?? resolveCarrier(s.game.owners),
+              isPinned: s.isPinned,
+              isManual: s.isManual || s.game.bggId <= 0 ? true : undefined,
               expansions: s.game.expansions?.map((e) => ({ bggId: e.bggId, name: e.name })),
             })),
           }),
@@ -1441,8 +1476,8 @@ export function EventClient() {
             <div className="official-lineup-content">
               <span className="slot-role-badge">Scheduled Lineup</span>
               <div className="lineup-slots">
-                {event.officialLineup.map((slot) => (
-                  <div key={slot.bggId} className="lineup-slot-card panel">
+                {event.officialLineup.map((slot, idx) => (
+                  <div key={`${slot.bggId ?? slot.name}-${idx}`} className="lineup-slot-card panel">
                     <div className="lineup-slot-header">
                       <span className="slot-role-badge">{slot.label}</span>
                       <span className="slot-time-badge">⏱️ ~{slot.estimatedMinutes} min</span>
@@ -1570,6 +1605,23 @@ export function EventClient() {
                     <p className="field-hint" style={{ fontSize: "12px", color: "var(--muted)", margin: "4px 0 0" }}>
                       Anchor the menu generation to a setting from attendee collections (e.g. Horror, Fantasy, Sci-Fi).
                     </p>
+                  </div>
+                )}
+
+                {(canManage || (event?.pinnedGames && event.pinnedGames.length > 0)) && (
+                  <div className="field" style={{ marginTop: "14px" }}>
+                    <PinnedGamesEditor
+                      groupGames={groupGamesList}
+                      pinnedGames={event?.pinnedGames ?? []}
+                      onChange={(next) => void handleUpdatePinnedGames(next)}
+                      disabled={!canManage || savingPins}
+                      compact
+                    />
+                    {savingPins && (
+                      <p className="field-hint" style={{ fontSize: "12px", margin: "4px 0 0" }}>
+                        {tPins("saving")}
+                      </p>
+                    )}
                   </div>
                 )}
 
@@ -1727,9 +1779,27 @@ export function EventClient() {
                         <span className="slot-time-badge">⏱️ ~{opt.totalEstimatedMinutes} min</span>
                       </div>
 
+                      {opt.pinWarnings && opt.pinWarnings.length > 0 && (
+                        <div
+                          role="status"
+                          style={{
+                            background: "#fffbeb",
+                            border: "1px solid #fde68a",
+                            color: "#92400e",
+                            borderRadius: "8px",
+                            padding: "8px 10px",
+                            marginTop: "8px",
+                            fontSize: "12px",
+                          }}
+                        >
+                          <strong>⚠️ {tPins("warningsTitle")}:</strong>{" "}
+                          {opt.pinWarnings.join(" · ")}
+                        </div>
+                      )}
+
                       <div className="lineup-slots" style={{ marginTop: "12px" }}>
                         {opt.lineup.map((slot, idx) => (
-                          <div key={slot.game.bggId} style={{ display: "contents" }}>
+                          <div key={`${slot.game.bggId}-${idx}`} style={{ display: "contents" }}>
                             {idx > 0 && (
                               <div className="lineup-buffer-pill">
                                 {slot.transitionReason ?? `☕ ${slot.transitionBeforeMinutes ?? 15}m Intermission & Setup buffer`}
@@ -1738,6 +1808,9 @@ export function EventClient() {
                             <div className="lineup-slot-card panel">
                               <div className="lineup-slot-header">
                                 <span className="slot-role-badge">{slot.label}</span>
+                                {slot.carrierDisplayName && (
+                                  <span className="carrier-badge">🎒 {slot.carrierDisplayName}</span>
+                                )}
                                 {slot.addedMechanics && slot.addedMechanics.length > 0 && (
                                   <span className="slot-role-badge" title={`Added by expansion: ${slot.addedMechanics.join(", ")}`}>
                                     ✨ +{slot.addedMechanics.join(", ")}
@@ -1745,19 +1818,26 @@ export function EventClient() {
                                 )}
                                 <span className="slot-time-badge">⏱️ ~{slot.estimatedMinutes} min</span>
                               </div>
-                              <GameCard
-                                game={{
-                                  ...slot.game,
-                                  expansions: (slot.expansions !== undefined ? slot.expansions : slot.game.expansions)?.map((e) => ({
-                                    bggId: e.bggId,
-                                    name: e.name,
-                                    maxPlayers: typeof (e as { maxPlayers?: number | null }).maxPlayers === "number" ? (e as { maxPlayers?: number | null }).maxPlayers! : null,
-                                  })),
-                                  weight: slot.effectiveWeight ?? slot.game.weight,
-                                  playingTime: slot.estimatedMinutes,
-                                }}
-                                owners={slot.game.owners}
-                              />
+                              {slot.isManual ? (
+                                <div style={{ padding: "8px 4px" }}>
+                                  <h3 style={{ margin: "0 0 4px" }}>{slot.game.name}</h3>
+                                  <p style={{ margin: 0, fontSize: "13px", color: "var(--muted)" }}>{tPins("manualGameNote")}</p>
+                                </div>
+                              ) : (
+                                <GameCard
+                                  game={{
+                                    ...slot.game,
+                                    expansions: (slot.expansions !== undefined ? slot.expansions : slot.game.expansions)?.map((e) => ({
+                                      bggId: e.bggId,
+                                      name: e.name,
+                                      maxPlayers: typeof (e as { maxPlayers?: number | null }).maxPlayers === "number" ? (e as { maxPlayers?: number | null }).maxPlayers! : null,
+                                    })),
+                                    weight: slot.effectiveWeight ?? slot.game.weight,
+                                    playingTime: slot.estimatedMinutes,
+                                  }}
+                                  owners={slot.game.owners}
+                                />
+                              )}
                             </div>
                           </div>
                         ))}
@@ -1788,9 +1868,31 @@ export function EventClient() {
                 </span>
                 <h2>Game Night Menu</h2>
 
+                {lineupResult.pinWarnings && lineupResult.pinWarnings.length > 0 && (
+                  <div
+                    role="status"
+                    style={{
+                      background: "#fffbeb",
+                      border: "1px solid #fde68a",
+                      color: "#92400e",
+                      borderRadius: "8px",
+                      padding: "10px 12px",
+                      marginBottom: "12px",
+                      fontSize: "13px",
+                    }}
+                  >
+                    <strong>⚠️ {tPins("warningsTitle")}:</strong>
+                    <ul style={{ margin: "4px 0 0 18px", padding: 0 }}>
+                      {lineupResult.pinWarnings.map((w, i) => (
+                        <li key={i}>{w}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
                 <div className="lineup-slots">
                   {lineupResult.lineup.map((slot, idx) => (
-                    <div key={slot.game.bggId} style={{ display: "contents" }}>
+                    <div key={`${slot.game.bggId}-${idx}`} style={{ display: "contents" }}>
                       {idx > 0 && (
                         <div className="lineup-buffer-pill">
                           {slot.transitionReason ?? `☕ ${slot.transitionBeforeMinutes ?? 15}m Intermission & Setup buffer`}
@@ -1799,6 +1901,9 @@ export function EventClient() {
                       <div className="lineup-slot-card panel">
                         <div className="lineup-slot-header">
                           <span className="slot-role-badge">{slot.label}</span>
+                          {slot.carrierDisplayName && (
+                            <span className="carrier-badge">🎒 {slot.carrierDisplayName}</span>
+                          )}
                           {slot.addedMechanics && slot.addedMechanics.length > 0 && (
                             <span className="slot-role-badge" title={`Added by expansion: ${slot.addedMechanics.join(", ")}`}>
                               ✨ +{slot.addedMechanics.join(", ")}
@@ -1806,19 +1911,26 @@ export function EventClient() {
                           )}
                           <span className="slot-time-badge">⏱️ ~{slot.estimatedMinutes} min</span>
                         </div>
-                        <GameCard
-                          game={{
-                            ...slot.game,
-                            expansions: (slot.expansions !== undefined ? slot.expansions : slot.game.expansions)?.map((e) => ({
-                              bggId: e.bggId,
-                              name: e.name,
-                              maxPlayers: typeof (e as { maxPlayers?: number | null }).maxPlayers === "number" ? (e as { maxPlayers?: number | null }).maxPlayers! : null,
-                            })),
-                            weight: slot.effectiveWeight ?? slot.game.weight,
-                            playingTime: slot.estimatedMinutes,
-                          }}
-                          owners={slot.game.owners}
-                        />
+                        {slot.isManual ? (
+                          <div style={{ padding: "8px 4px" }}>
+                            <h3 style={{ margin: "0 0 4px" }}>{slot.game.name}</h3>
+                            <p style={{ margin: 0, fontSize: "13px", color: "var(--muted)" }}>{tPins("manualGameNote")}</p>
+                          </div>
+                        ) : (
+                          <GameCard
+                            game={{
+                              ...slot.game,
+                              expansions: (slot.expansions !== undefined ? slot.expansions : slot.game.expansions)?.map((e) => ({
+                                bggId: e.bggId,
+                                name: e.name,
+                                maxPlayers: typeof (e as { maxPlayers?: number | null }).maxPlayers === "number" ? (e as { maxPlayers?: number | null }).maxPlayers! : null,
+                              })),
+                              weight: slot.effectiveWeight ?? slot.game.weight,
+                              playingTime: slot.estimatedMinutes,
+                            }}
+                            owners={slot.game.owners}
+                          />
+                        )}
                       </div>
                     </div>
                   ))}
@@ -2177,12 +2289,36 @@ export function EventClient() {
               </h4>
               <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                 {event?.officialLineup && event.officialLineup.length > 0 ? (
-                  event.officialLineup.map((s) => {
-                    const checked = playedGameIds.includes(s.bggId);
-                    const orderIndex = playedGameIds.indexOf(s.bggId);
+                  event.officialLineup.map((s, idx) => {
+                    if (s.bggId === null || s.bggId <= 0) {
+                      return (
+                        <div
+                          key={`manual-${s.name}-${idx}`}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "10px",
+                            padding: "10px",
+                            borderRadius: "8px",
+                            border: "1px dashed var(--border)",
+                            background: "var(--color-paper, #f9fafb)",
+                          }}
+                        >
+                          <div style={{ flex: 1 }}>
+                            <strong>{s.name}</strong>
+                            <span style={{ marginLeft: "8px", fontSize: "12px", color: "var(--muted)" }}>
+                              ({s.label} · {tPins("manualGameNote")})
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    }
+                    const gameBggId = s.bggId;
+                    const checked = playedGameIds.includes(gameBggId);
+                    const orderIndex = playedGameIds.indexOf(gameBggId);
                     return (
                       <label
-                        key={s.bggId}
+                        key={`${gameBggId}-${idx}`}
                         style={{
                           display: "flex",
                           alignItems: "center",
@@ -2197,7 +2333,7 @@ export function EventClient() {
                         <input
                           type="checkbox"
                           checked={checked}
-                          onChange={() => handleTogglePlayedGame(s.bggId)}
+                          onChange={() => handleTogglePlayedGame(gameBggId)}
                           style={{ width: "18px", height: "18px" }}
                         />
                         <div style={{ flex: 1 }}>

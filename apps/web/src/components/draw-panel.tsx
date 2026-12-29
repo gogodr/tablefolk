@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import type { EventDetail, GroupGame, PickResult, SessionLineupResult } from "@tablefolk/contracts";
+import type { EventDetail, GroupGame, PickResult, PinnedGame, SessionLineupResult } from "@tablefolk/contracts";
 import { SESSION_TEMPLATES } from "@tablefolk/contracts";
 import { GameCard, cleanExpansionName } from "@/components/game-card";
+import { PinnedGamesEditor } from "@/components/pinned-games-editor";
 import { useApi } from "@/lib/api";
 import { useGroupGamesQuery } from "@/lib/queries";
 
@@ -33,6 +34,7 @@ export function DrawPanel({ groupId }: { groupId: string }) {
   const t = useTranslations("draw");
   const tCommon = useTranslations("common");
   const tTemplates = useTranslations("templates");
+  const tPins = useTranslations("pinnedGames");
   const [mode, setMode] = useState<Mode>("lineup");
 
   // Common headcount
@@ -49,6 +51,7 @@ export function DrawPanel({ groupId }: { groupId: string }) {
   const [mechanicsAffinity, setMechanicsAffinity] = useState<number>(0);
   const [themeCategory, setThemeCategory] = useState<string>("");
   const [recipeId, setRecipeId] = useState<string>("");
+  const [pinnedGames, setPinnedGames] = useState<PinnedGame[]>([]);
   const [availableCategories, setAvailableCategories] = useState<string[]>([]);
   const [lineupResult, setLineupResult] = useState<SessionLineupResult | null>(null);
 
@@ -153,7 +156,7 @@ export function DrawPanel({ groupId }: { groupId: string }) {
       setError(t("playerCountError"));
       return;
     }
-    if (owners.length > 0 && selectedOwnerIds.length === 0) {
+    if (owners.length > 0 && selectedOwnerIds.length === 0 && pinnedGames.length === 0) {
       setError(t("noContributorsSelected"));
       return;
     }
@@ -161,7 +164,9 @@ export function DrawPanel({ groupId }: { groupId: string }) {
     setError("");
     try {
       const excludeBggIds = reroll && lineupResult?.lineup
-        ? lineupResult.lineup.map((s) => s.game.bggId)
+        ? lineupResult.lineup
+            .filter((s) => !s.isPinned && s.game.bggId > 0)
+            .map((s) => s.game.bggId)
         : [];
       const data = await api<SessionLineupResult>(`/v1/groups/${groupId}/lineup`, {
         method: "POST",
@@ -174,6 +179,7 @@ export function DrawPanel({ groupId }: { groupId: string }) {
           themeCategory: themeCategory || undefined,
           recipeId: recipeId || undefined,
           includedOwnerIds: selectedOwnerIds.length > 0 ? selectedOwnerIds : undefined,
+          pinnedGames: pinnedGames.length > 0 ? pinnedGames : undefined,
         }),
       });
       setLineupResult(data);
@@ -197,6 +203,7 @@ export function DrawPanel({ groupId }: { groupId: string }) {
           title: `Game Night (${dateStr})`,
           scheduledDate: new Date().toISOString(),
           manualHeadcount: Number(playerCount) || 4,
+          pinnedGames: pinnedGames.length > 0 ? pinnedGames : undefined,
         }),
       });
 
@@ -207,10 +214,12 @@ export function DrawPanel({ groupId }: { groupId: string }) {
           lineup: lineupResult.lineup.map((s) => ({
             role: s.role,
             label: s.label,
-            bggId: s.game.bggId,
+            bggId: s.isManual || s.game.bggId <= 0 ? null : s.game.bggId,
             name: s.game.name,
             estimatedMinutes: s.estimatedMinutes,
-            carrierDisplayName: s.game.owners[0]?.displayName ?? undefined,
+            carrierDisplayName: s.carrierDisplayName ?? s.game.owners[0]?.displayName ?? undefined,
+            isPinned: s.isPinned,
+            isManual: s.isManual || s.game.bggId <= 0 ? true : undefined,
             expansions: s.game.expansions?.map((e) => ({ bggId: e.bggId, name: e.name })),
           })),
         }),
@@ -256,6 +265,11 @@ export function DrawPanel({ groupId }: { groupId: string }) {
   }
 
   function getLocalizedSlotLabel(slot: SessionLineupResult["lineup"][number]): string {
+    if (slot.isPinned) {
+      if (slot.pinPosition === "first") return tPins("rolePinnedFirst");
+      if (slot.pinPosition === "main") return tPins("rolePinnedMain");
+      return tPins("rolePinned");
+    }
     if (slot.role === "main") {
       return (slot.game.weight ?? 0) >= 3.2 ? t("roleMainHeavy") : t("roleMain");
     }
@@ -554,10 +568,19 @@ export function DrawPanel({ groupId }: { groupId: string }) {
                   </p>
                 </div>
 
+                <div className="field">
+                  <PinnedGamesEditor
+                    groupGames={allGames}
+                    pinnedGames={pinnedGames}
+                    onChange={setPinnedGames}
+                    compact
+                  />
+                </div>
+
                 <button
                   type="button"
                   className="button button-large"
-                  disabled={busy || !playerCount || hasNoSelectedContributors}
+                  disabled={busy || !playerCount || (hasNoSelectedContributors && pinnedGames.length === 0)}
                   onClick={() => void handlePlanLineup(false)}
                 >
                   {busy ? t("composingLineup") : t("planEveningMenu")}
@@ -705,9 +728,31 @@ export function DrawPanel({ groupId }: { groupId: string }) {
                   </div>
                 )}
 
+                {lineupResult.pinWarnings && lineupResult.pinWarnings.length > 0 && (
+                  <div
+                    role="status"
+                    style={{
+                      background: "#fffbeb",
+                      border: "1px solid #fde68a",
+                      color: "#92400e",
+                      borderRadius: "8px",
+                      padding: "10px 12px",
+                      marginBottom: "12px",
+                      fontSize: "13px",
+                    }}
+                  >
+                    <strong>⚠️ {tPins("warningsTitle")}:</strong>
+                    <ul style={{ margin: "4px 0 0 18px", padding: 0 }}>
+                      {lineupResult.pinWarnings.map((w, i) => (
+                        <li key={i}>{w}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
                 <div className="lineup-slots">
                   {lineupResult.lineup.map((slot, idx) => (
-                    <div key={slot.game.bggId} style={{ display: "contents" }}>
+                    <div key={`${slot.game.bggId}-${idx}`} style={{ display: "contents" }}>
                       {idx > 0 && (
                         <div className="lineup-buffer-pill">
                           {getLocalizedTransitionReason(slot.transitionBeforeMinutes)}
@@ -717,6 +762,9 @@ export function DrawPanel({ groupId }: { groupId: string }) {
                         <div className="lineup-slot-header">
                           <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
                             <span className="slot-role-badge">{getLocalizedSlotLabel(slot)}</span>
+                            {slot.carrierDisplayName && (
+                              <span className="carrier-badge">🎒 {slot.carrierDisplayName}</span>
+                            )}
                             {slot.sharedMechanics && slot.sharedMechanics.length > 0 && (
                               <span className="slot-shared-chip" title="Shared mechanics with main game">
                                 {t("sharedMechanics", { mechanics: slot.sharedMechanics.slice(0, 2).join(", ") })}
@@ -725,7 +773,14 @@ export function DrawPanel({ groupId }: { groupId: string }) {
                           </div>
                           <span className="slot-time-badge">{t("estimatedMinutes", { minutes: slot.estimatedMinutes })}</span>
                         </div>
-                        <GameCard game={slot.game} owners={slot.game.owners} />
+                        {slot.isManual ? (
+                          <div style={{ padding: "8px 4px" }}>
+                            <h3 style={{ margin: "0 0 4px" }}>{slot.game.name}</h3>
+                            <p style={{ margin: 0, fontSize: "13px", color: "var(--muted)" }}>{tPins("manualGameNote")}</p>
+                          </div>
+                        ) : (
+                          <GameCard game={slot.game} owners={slot.game.owners} />
+                        )}
                       </div>
                     </div>
                   ))}

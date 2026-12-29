@@ -2,6 +2,7 @@ import type {
   EventMenuOption,
   GameKind,
   GroupGame,
+  PinnedGame,
   SessionGameSlot,
   SessionLineupResult,
   SessionMenuTrioResult,
@@ -342,6 +343,8 @@ export interface LineupPlannerOptions {
   mechanicsAffinity?: number;
   themeCategory?: string;
   recipeId?: string;
+  pinnedGames?: PinnedGame[];
+  pinnedGamesMap?: Map<number, GroupGame>;
   random?: () => number;
 }
 
@@ -358,6 +361,8 @@ export function planSessionLineup(
     mechanicsAffinity = 0,
     themeCategory,
     recipeId,
+    pinnedGames = [],
+    pinnedGamesMap = new Map<number, GroupGame>(),
     random = Math.random,
   } = options;
 
@@ -376,7 +381,7 @@ export function planSessionLineup(
     return playerCount >= g.minPlayers && playerCount <= effectiveMax;
   });
 
-  if (eligible.length === 0) {
+  if (eligible.length === 0 && pinnedGames.length === 0) {
     return {
       status: availableGames.length === 0 ? "empty" : "no_match",
       lineup: [],
@@ -437,6 +442,88 @@ export function planSessionLineup(
   let hasHeavyGame = false;
   const selectedLineup: SessionGameSlot[] = [];
   const pickedIds = new Set<number>();
+  const pinWarnings: string[] = [];
+
+  // 0. Process Pinned Games first (mandatory in lineup)
+  let hasPinnedMain = pinnedGames.some((p) => p.position === "main");
+  for (let idx = 0; idx < pinnedGames.length; idx++) {
+    const pin = pinnedGames[idx]!;
+    const resolvedGame =
+      (pin.bggId ? availableGames.find((g) => g.bggId === pin.bggId) ?? pinnedGamesMap.get(pin.bggId) : undefined) ??
+      {
+        bggId: pin.bggId ?? -(idx + 1),
+        kind: "boardgame" as const,
+        name: pin.name,
+        yearPublished: null,
+        description: null,
+        minPlayers: pin.minPlayers ?? null,
+        maxPlayers: pin.maxPlayers ?? null,
+        playingTime: pin.estimatedMinutes,
+        minPlayingTime: pin.estimatedMinutes,
+        maxPlayingTime: pin.estimatedMinutes,
+        weight: pin.weight ?? null,
+        minAge: null,
+        coverUrl: pin.coverUrl ?? null,
+        sourceUrl: pin.bggId ? `https://boardgamegeek.com/boardgame/${pin.bggId}` : "",
+        designers: [],
+        publishers: [],
+        categories: [],
+        mechanics: [],
+        owners: [],
+      };
+
+    const pMin = pin.minPlayers ?? resolvedGame.minPlayers;
+    const pMax = pin.maxPlayers ?? resolvedGame.effectiveMaxPlayers ?? resolvedGame.maxPlayers;
+    if (pMin !== null && pMin !== undefined && pMax !== null && pMax !== undefined) {
+      if (playerCount < pMin || playerCount > pMax) {
+        pinWarnings.push(`"${pin.name}" is rated for ${pMin}–${pMax} players (session has ${playerCount}).`);
+      }
+    }
+
+    if (pin.bggId && pin.bggId > 0) {
+      pickedIds.add(pin.bggId);
+    }
+
+    const pinWeight = pin.weight ?? resolvedGame.weight ?? null;
+    if ((pinWeight ?? 0) > 3.2) {
+      hasHeavyGame = true;
+    }
+
+    let role: SessionGameSlot["role"] = "filler";
+    let label = "📌 Pinned";
+    if (pin.position === "first") {
+      role = "warmup";
+      label = "📌 Pinned · First";
+    } else if (pin.position === "main") {
+      role = "main";
+      label = "📌 Pinned · Main";
+    } else if (!hasPinnedMain && pin.estimatedMinutes >= 45) {
+      role = "main";
+      label = "📌 Pinned";
+      hasPinnedMain = true;
+    }
+
+    remainingMinutes -= pin.estimatedMinutes;
+    selectedLineup.push({
+      role,
+      label,
+      game: resolvedGame,
+      estimatedMinutes: pin.estimatedMinutes,
+      effectiveWeight: pinWeight,
+      isPinned: true,
+      isManual: pin.source === "manual" || !pin.bggId,
+      pinPosition: pin.position,
+      carrierDisplayName: pin.carrierDisplayName ?? null,
+    });
+  }
+
+  // Account for transition buffers between pinned games
+  if (selectedLineup.length > 1) {
+    for (let i = 1; i < selectedLineup.length; i++) {
+      const slot = selectedLineup[i]!;
+      remainingMinutes -= getGameTransition(slot.game, slot.effectiveWeight, slot.estimatedMinutes).minutes;
+    }
+  }
 
   const matchesTheme = (g: GroupGame) =>
     Boolean(
@@ -459,21 +546,23 @@ export function planSessionLineup(
     }
   }
 
-  // 1. Choose Main Event (Centerpiece / Anchor)
-  // Look for candidates and their best matching variants for this session
-  const mainCandidateEntries = eligible
-    .map((g) => {
-      const variant = selectVariantForSlot(g, playerCount, {
-        role: "main",
-        maxDuration: totalMinutes + 15,
-        allowHeavy: effectiveAllowHeavy,
-        recipeId,
-        themeCategory,
-        random,
-      });
-      return variant ? { game: g, variant } : null;
-    })
-    .filter((e): e is { game: GroupGame; variant: PlayableGameVariant } => e !== null);
+  // 1. Choose Main Event (Centerpiece / Anchor) if not already pinned and enough time remains
+  const remainingEligible = eligible.filter((g) => !pickedIds.has(g.bggId));
+  const mainCandidateEntries = (!hasPinnedMain && remainingMinutes >= 30)
+    ? remainingEligible
+        .map((g) => {
+          const variant = selectVariantForSlot(g, playerCount, {
+            role: "main",
+            maxDuration: remainingMinutes + 15,
+            allowHeavy: effectiveAllowHeavy,
+            recipeId,
+            themeCategory,
+            random,
+          });
+          return variant ? { game: g, variant } : null;
+        })
+        .filter((e): e is { game: GroupGame; variant: PlayableGameVariant } => e !== null)
+    : [];
 
   let filteredMain = mainCandidateEntries;
   if (themeCategory) {
@@ -488,37 +577,71 @@ export function planSessionLineup(
   // If session is long (>= 90m) and substantial games (>= 45m or weight >= 2.0) are available,
   // enforce that the Main Game must be substantial so that a 15-30m micro filler isn't crowned
   // as the "Main Game" when meaty games are available.
-  if (totalMinutes >= 90) {
+  if (remainingMinutes >= 90) {
     const substantial = filteredMain.filter((e) => e.variant.duration >= 45 || e.variant.weight >= 2.0);
     if (substantial.length > 0) {
       filteredMain = substantial;
     }
   }
 
-  if (filteredMain.length > 0) {
+  let anchorGame: GroupGame | undefined = selectedLineup.find((s) => s.role === "main")?.game;
+  let anchorVariant: PlayableGameVariant | undefined = anchorGame
+    ? {
+        game: anchorGame,
+        duration: selectedLineup.find((s) => s.role === "main")!.estimatedMinutes,
+        weight: selectedLineup.find((s) => s.role === "main")!.effectiveWeight ?? anchorGame.weight ?? 2.0,
+        isHeavy: (selectedLineup.find((s) => s.role === "main")!.effectiveWeight ?? anchorGame.weight ?? 2.0) > 3.2,
+        isLight: (selectedLineup.find((s) => s.role === "main")!.effectiveWeight ?? anchorGame.weight ?? 2.0) <= 2.2,
+        mechanics: anchorGame.mechanics ?? [],
+        expansions: [],
+        addedMechanics: [],
+      }
+    : undefined;
+
+  if (!hasPinnedMain && filteredMain.length > 0) {
     const candidateIds = filteredMain.map((e) => e.game.bggId);
     const mainId = chooseWeightedGameId(candidateIds, activeWeightsMap, undefined, random);
     const chosenEntry = filteredMain.find((e) => e.game.bggId === mainId)!;
-    const mainGame = chosenEntry.game;
-    const mainVariant = chosenEntry.variant;
+    anchorGame = chosenEntry.game;
+    anchorVariant = chosenEntry.variant;
 
-    hasHeavyGame = mainVariant.isHeavy;
+    if (anchorVariant.isHeavy) {
+      hasHeavyGame = true;
+    }
     pickedIds.add(mainId);
-    remainingMinutes -= mainVariant.duration;
+    remainingMinutes -= anchorVariant.duration;
+    if (selectedLineup.length > 0) {
+      remainingMinutes -= getGameTransition(anchorGame, anchorVariant.weight, anchorVariant.duration).minutes;
+    }
 
     selectedLineup.push({
       role: "main",
-      label: hasHeavyGame ? "👑 Main Event (Heavy Game)" : "🎯 Main Event",
-      game: mainGame,
-      estimatedMinutes: mainVariant.duration,
-      expansions: mainVariant.expansions,
-      effectiveWeight: mainVariant.weight,
-      addedMechanics: mainVariant.addedMechanics.length > 0 ? mainVariant.addedMechanics : undefined,
+      label: anchorVariant.isHeavy ? "👑 Main Event (Heavy Game)" : "🎯 Main Event",
+      game: anchorGame,
+      estimatedMinutes: anchorVariant.duration,
+      expansions: anchorVariant.expansions,
+      effectiveWeight: anchorVariant.weight,
+      addedMechanics: anchorVariant.addedMechanics.length > 0 ? anchorVariant.addedMechanics : undefined,
     });
+  }
+
+  if (selectedLineup.length > 0 && remainingEligible.length > 0) {
+    const mainGame = anchorGame ?? selectedLineup[0]!.game;
+    const mainVariant: PlayableGameVariant = anchorVariant ?? {
+      game: mainGame,
+      duration: selectedLineup[0]!.estimatedMinutes,
+      weight: selectedLineup[0]!.effectiveWeight ?? mainGame.weight ?? 2.0,
+      isHeavy: (selectedLineup[0]!.effectiveWeight ?? mainGame.weight ?? 2.0) > 3.2,
+      isLight: (selectedLineup[0]!.effectiveWeight ?? mainGame.weight ?? 2.0) <= 2.2,
+      mechanics: mainGame.mechanics ?? [],
+      expansions: [],
+      addedMechanics: [],
+    };
+    const maxSlots = pinnedGames.length > 0 ? Math.max(3, pinnedGames.length + 2) : 3;
 
     // 2. Anti-fatigue & Hierarchy Filler Selection
     // Dynamically scales setup & intermission buffer (15m to 30m) based on game complexity & duration
-    while (remainingMinutes >= 20 && selectedLineup.length < 3) {
+    while (remainingMinutes >= 20 && selectedLineup.length < maxSlots) {
       const hasWarmup = selectedLineup.some((s) => s.role === "warmup");
       const hasCooldown = selectedLineup.some((s) => s.role === "cooldown");
 
@@ -650,6 +773,16 @@ export function planSessionLineup(
     }
   }
 
+  // Order slots: pinned "first" -> warmup -> main -> pinned "flexible" -> cooldown/filler
+  const slotPriority = (slot: SessionGameSlot): number => {
+    if (slot.isPinned && slot.pinPosition === "first") return 0;
+    if (slot.role === "warmup" && !slot.isPinned) return 1;
+    if (slot.role === "main") return 2;
+    if (slot.isPinned) return 3;
+    return 4;
+  };
+  selectedLineup.sort((a, b) => slotPriority(a) - slotPriority(b));
+
   // Populate dynamic transition details per slot
   for (let i = 0; i < selectedLineup.length; i++) {
     const slot = selectedLineup[i]!;
@@ -669,6 +802,10 @@ export function planSessionLineup(
     0
   );
   const totalEstimated = gameMinutes + transitionMinutes;
+
+  if (pinnedGames.length > 0 && totalEstimated > totalMinutes + 15) {
+    pinWarnings.push(`Total duration (~${totalEstimated}m) exceeds your ${totalMinutes}m target.`);
+  }
 
   let themeNotice: string | undefined;
   if (themeCategory) {
@@ -718,6 +855,7 @@ export function planSessionLineup(
     targetMinutes: totalMinutes,
     hasHeavy: hasHeavyGame,
     themeNotice,
+    pinWarnings: pinWarnings.length > 0 ? pinWarnings : undefined,
     recipeId: finalRecipe?.id,
     recipeTitle: finalRecipe?.titlePrefix,
     recipeBadge: finalRecipe?.styleBadge,
@@ -1254,6 +1392,12 @@ export function planSessionMenuTrio(
   const accumulatedUsedGameIds = new Set<number>(excludeBggIds);
   const resultOptions: EventMenuOption[] = [];
 
+  const pinnedIdsSet = new Set(
+    (options.pinnedGames ?? [])
+      .map((p) => p.bggId)
+      .filter((id): id is number => typeof id === "number" && id > 0)
+  );
+
   for (let i = 0; i < 3; i++) {
     const recipe = chosenRecipes[i]!;
     const label = optionLabels[i]!;
@@ -1308,11 +1452,13 @@ export function planSessionMenuTrio(
           });
 
     const mainGame = resolvedLineup.lineup.find((s) => s.role === "main")?.game;
-    if (mainGame && eligible.length > i + 1) {
+    if (mainGame && !pinnedIdsSet.has(mainGame.bggId) && eligible.length > i + 1) {
       accumulatedExcludedAnchorIds.push(mainGame.bggId);
     }
     for (const slot of resolvedLineup.lineup) {
-      accumulatedUsedGameIds.add(slot.game.bggId);
+      if (!pinnedIdsSet.has(slot.game.bggId) && slot.game.bggId > 0) {
+        accumulatedUsedGameIds.add(slot.game.bggId);
+      }
     }
 
     resultOptions.push({
@@ -1325,6 +1471,7 @@ export function planSessionMenuTrio(
       transitionMinutes: resolvedLineup.transitionMinutes ?? 0,
       hasHeavy: resolvedLineup.hasHeavy,
       themeNotice: resolvedLineup.themeNotice,
+      pinWarnings: resolvedLineup.pinWarnings,
       votes: [],
     });
   }

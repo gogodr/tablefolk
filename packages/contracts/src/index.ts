@@ -25,6 +25,23 @@ export const bggProfileSchema = z.object({
   bggUsername: z.string().trim().min(1).max(50),
 });
 
+export const pinnedGamePositionSchema = z.enum(["first", "main", "flexible"]);
+export const pinnedGameSourceSchema = z.enum(["catalog", "bgg", "manual"]);
+
+export const pinnedGameInputSchema = z.object({
+  id: z.string().min(1).max(64).optional(),
+  source: pinnedGameSourceSchema,
+  bggId: z.number().int().positive().nullable().optional(),
+  name: z.string().trim().min(1).max(150),
+  estimatedMinutes: z.number().int().min(5).max(720),
+  position: pinnedGamePositionSchema.default("flexible"),
+  carrierDisplayName: z.string().trim().max(100).nullable().optional(),
+  coverUrl: z.string().max(500).nullable().optional(),
+  minPlayers: z.number().int().min(1).max(99).nullable().optional(),
+  maxPlayers: z.number().int().min(1).max(99).nullable().optional(),
+  weight: z.number().min(1).max(5).nullable().optional(),
+});
+
 export const eventCreateSchema = z.object({
   title: z.string().trim().min(2).max(100),
   description: z.string().trim().max(1000).nullable().optional(),
@@ -32,6 +49,7 @@ export const eventCreateSchema = z.object({
   location: z.string().trim().max(200).nullable().optional(),
   hostUserId: z.string().nullable().optional(),
   manualHeadcount: z.number().int().min(1).max(1000).nullable().optional(),
+  pinnedGames: z.array(pinnedGameInputSchema).max(10).optional(),
 });
 
 export const eventUpdateSchema = eventCreateSchema.partial().extend({
@@ -74,6 +92,7 @@ export const sessionPlanSchema = z.object({
   themeCategory: z.string().optional(),
   includedOwnerIds: z.array(z.string()).optional(),
   recipeId: z.string().optional(),
+  pinnedGames: z.array(pinnedGameInputSchema).max(10).optional(),
 });
 
 export const eventSetOfficialSchema = z.object({
@@ -83,10 +102,12 @@ export const eventSetOfficialSchema = z.object({
   lineup: z.array(z.object({
     role: z.enum(["warmup", "main", "cooldown", "filler"]),
     label: z.string(),
-    bggId: z.number().int().positive(),
+    bggId: z.number().int().nullable().optional(),
     name: z.string(),
     estimatedMinutes: z.number().int().positive(),
     carrierDisplayName: z.string().optional(),
+    isPinned: z.boolean().optional(),
+    isManual: z.boolean().optional(),
     expansions: z.array(z.object({
       bggId: z.number().int().positive(),
       name: z.string(),
@@ -218,6 +239,23 @@ export type PickResult =
   | { status: "empty"; eligibleCount: 0 }
   | { status: "no_match"; eligibleCount: 0; unknownPlayerCount: number };
 
+export type PinnedGamePosition = "first" | "main" | "flexible";
+export type PinnedGameSource = "catalog" | "bgg" | "manual";
+
+export interface PinnedGame {
+  id: string;
+  source: PinnedGameSource;
+  bggId: number | null;
+  name: string;
+  estimatedMinutes: number;
+  position: PinnedGamePosition;
+  carrierDisplayName?: string | null;
+  coverUrl?: string | null;
+  minPlayers?: number | null;
+  maxPlayers?: number | null;
+  weight?: number | null;
+}
+
 export type SessionRole = "warmup" | "main" | "cooldown" | "filler";
 
 export interface SessionGameSlot {
@@ -231,6 +269,10 @@ export interface SessionGameSlot {
   expansions?: { bggId: number; name: string }[];
   effectiveWeight?: number | null;
   addedMechanics?: string[];
+  isPinned?: boolean;
+  isManual?: boolean;
+  pinPosition?: PinnedGamePosition;
+  carrierDisplayName?: string | null;
 }
 
 export interface SessionLineupResult {
@@ -241,6 +283,7 @@ export interface SessionLineupResult {
   targetMinutes: number;
   hasHeavy: boolean;
   themeNotice?: string;
+  pinWarnings?: string[];
   recipeId?: string;
   recipeTitle?: string;
   recipeBadge?: string;
@@ -342,10 +385,12 @@ export interface EventRsvpMember {
 export interface OfficialLineupItem {
   role: SessionRole;
   label: string;
-  bggId: number;
+  bggId: number | null;
   name: string;
   estimatedMinutes: number;
   carrierDisplayName?: string;
+  isPinned?: boolean;
+  isManual?: boolean;
   expansions?: { bggId: number; name: string }[];
   effectiveWeight?: number | null;
   addedMechanics?: string[];
@@ -366,6 +411,7 @@ export interface EventMenuOption {
   transitionMinutes: number;
   hasHeavy: boolean;
   themeNotice?: string;
+  pinWarnings?: string[];
   votes: EventMenuVote[];
 }
 
@@ -402,6 +448,7 @@ export interface EventDetail {
   officialPick?: Game | null;
   officialPickCarrier?: string | null;
   officialLineup?: OfficialLineupItem[] | null;
+  pinnedGames?: PinnedGame[];
   menuPoll?: EventMenuPoll | null;
   playedBggIds?: number[];
   playedGames?: Game[];

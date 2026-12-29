@@ -5,6 +5,7 @@ import { db } from "../db.js";
 import { audit } from "../lib/audit.js";
 import { chooseWeightedGameId, eligibleGameIds, planSessionLineup } from "../lib/picker.js";
 import { groupGames } from "../lib/serialize.js";
+import { loadPinnedGroupGamesMap, normalizePinnedGames } from "../services/game-import.js";
 
 export async function pickRoutes(app: FastifyInstance) {
   // Single Game Roulette for Groups
@@ -99,8 +100,12 @@ export async function pickRoutes(app: FastifyInstance) {
     });
 
     const shares = allShares.filter((s) => s.collection?.isAvailable ?? true);
+    const effectivePins = body.pinnedGames && body.pinnedGames.length > 0
+      ? await normalizePinnedGames(body.pinnedGames)
+      : [];
+    const pinnedGamesMap = await loadPinnedGroupGamesMap(effectivePins);
 
-    if (shares.length === 0) {
+    if (shares.length === 0 && effectivePins.length === 0) {
       return {
         status: "empty",
         lineup: [],
@@ -144,6 +149,8 @@ export async function pickRoutes(app: FastifyInstance) {
       mechanicsAffinity: body.mechanicsAffinity,
       themeCategory: body.themeCategory,
       recipeId: body.recipeId,
+      pinnedGames: effectivePins,
+      pinnedGamesMap,
     });
 
     audit("group.lineup_planned", {

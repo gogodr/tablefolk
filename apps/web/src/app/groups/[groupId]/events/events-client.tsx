@@ -6,15 +6,17 @@ import { useAuth, useUser } from "@clerk/nextjs";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import type { EventDetail } from "@tablefolk/contracts";
+import type { EventDetail, PinnedGame } from "@tablefolk/contracts";
 import { cleanExpansionName } from "@/components/game-card";
 import { GuestRsvpModal } from "@/components/guest-rsvp-modal";
+import { PinnedGamesEditor } from "@/components/pinned-games-editor";
 import { useApi } from "@/lib/api";
-import { queryKeys, useGroupDetailQuery, useGroupEventsQuery } from "@/lib/queries";
+import { queryKeys, useGroupDetailQuery, useGroupEventsQuery, useGroupGamesQuery } from "@/lib/queries";
 
 export function EventsClient() {
   const t = useTranslations("groupEvents");
   const tCal = useTranslations("calendar");
+  const tPins = useTranslations("pinnedGames");
   const { groupId } = useParams<{ groupId: string }>();
   const { isLoaded, isSignedIn } = useAuth();
   const { user } = useUser();
@@ -23,9 +25,11 @@ export function EventsClient() {
 
   const { data: groupData, isLoading: groupLoading } = useGroupDetailQuery(groupId);
   const { data: eventsData, isLoading: eventsLoading } = useGroupEventsQuery(groupId);
+  const { data: groupGamesData } = useGroupGamesQuery(groupId);
 
   const group = groupData?.group ?? null;
   const events = eventsData?.events ?? [];
+  const groupGames = groupGamesData?.games ?? [];
   const [error, setError] = useState("");
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [filter, setFilter] = useState<"all" | "upcoming" | "completed">("all");
@@ -41,6 +45,7 @@ export function EventsClient() {
   const [location, setLocation] = useState("");
   const [hostUserId, setHostUserId] = useState("");
   const [manualHeadcount, setManualHeadcount] = useState("");
+  const [pinnedGames, setPinnedGames] = useState<PinnedGame[]>([]);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -78,12 +83,14 @@ export function EventsClient() {
           location: location.trim() || undefined,
           hostUserId: hostUserId || undefined,
           manualHeadcount: manualHeadcount ? Number(manualHeadcount) : undefined,
+          pinnedGames: pinnedGames.length > 0 ? pinnedGames : undefined,
         }),
       });
       setShowCreateModal(false);
       setTitle("Friday Game Night");
       setDescription("");
       setLocation("");
+      setPinnedGames([]);
       await refreshEvents();
     } catch (cause) {
       alert(cause instanceof Error ? cause.message : "Could not schedule event.");
@@ -159,7 +166,7 @@ export function EventsClient() {
             {event.officialLineup && event.officialLineup.length > 0 && (
               <span className="official-lineup-names">
                 {event.officialLineup.map((s, idx) => (
-                  <span key={s.bggId} className="official-lineup-item">
+                  <span key={`${s.bggId ?? s.name}-${idx}`} className="official-lineup-item">
                     {idx > 0 && " → "}
                     <strong>
                       {s.name}
@@ -174,6 +181,19 @@ export function EventsClient() {
                 ))}
               </span>
             )}
+          </div>
+        )}
+
+        {!isCompleted && !event.officialPick && !(event.officialLineup && event.officialLineup.length > 0) && event.pinnedGames && event.pinnedGames.length > 0 && (
+          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center", fontSize: "12px", color: "var(--muted)" }}>
+            <span style={{ fontWeight: 600, color: "var(--ink)" }}>
+              {tPins("pinnedBadgeCount", { count: event.pinnedGames.length })}:
+            </span>
+            {event.pinnedGames.map((p) => (
+              <span key={p.id} style={{ padding: "2px 8px", borderRadius: "999px", background: "#fef3c7", color: "#92400e", fontWeight: 500 }}>
+                {p.name}
+              </span>
+            ))}
           </div>
         )}
 
@@ -391,6 +411,15 @@ export function EventsClient() {
                 placeholder="Leave blank to calculate from RSVPs"
                 value={manualHeadcount}
                 onChange={(e) => setManualHeadcount(e.target.value)}
+              />
+            </div>
+
+            <div className="field">
+              <PinnedGamesEditor
+                groupGames={groupGames}
+                pinnedGames={pinnedGames}
+                onChange={setPinnedGames}
+                compact
               />
             </div>
 

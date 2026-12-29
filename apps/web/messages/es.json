@@ -884,5 +884,47 @@
     "filterCompleted": "🏁 Finalizados ({count})",
     "viewSummary": "Ver resumen de la noche →",
     "enterRoom": "Entrar a la sala y sortear"
+  },
+  "pinnedGames": {
+    "title": "Juegos pineados (Opcional)",
+    "subtitle": "Juegos fijos para esta sesión — del catálogo del grupo, de BGG o ingreso manual.",
+    "addButton": "Pinear juego",
+    "cancelAdd": "Cerrar",
+    "remove": "Quitar juego pineado",
+    "positionLabel": "Orden",
+    "minutesLabel": "Min",
+    "carrierPlaceholder": "¿Quién lo lleva? (opcional)",
+    "position": {
+      "first": "1.º (Empezar con este)",
+      "main": "Juego principal",
+      "flexible": "Flexible"
+    },
+    "source": {
+      "catalog": "Catálogo",
+      "bgg": "BGG",
+      "manual": "Manual"
+    },
+    "tab": {
+      "catalog": "Catálogo del grupo",
+      "bgg": "Buscar en BGG",
+      "manual": "Ingreso manual"
+    },
+    "catalogSearchPlaceholder": "Filtrar juegos del grupo…",
+    "noCatalogMatches": "No hay juegos que coincidan en el catálogo del grupo.",
+    "alreadyPinned": "Pineado",
+    "bggSearchPlaceholder": "Buscar en BoardGameGeek (no se agrega a tu colección)…",
+    "searchingBgg": "Buscando en BGG…",
+    "bggSearchError": "No se pudo buscar en BGG en este momento.",
+    "manualNamePlaceholder": "Nombre del juego (ej. Completar Exit: La Cabaña)",
+    "addManualButton": "Agregar",
+    "saving": "Guardando pineados…",
+    "saved": "Juegos pineados guardados",
+    "saveError": "No se pudieron actualizar los juegos pineados.",
+    "warningsTitle": "Aviso sobre juegos pineados",
+    "rolePinned": "📌 Pineado",
+    "rolePinnedFirst": "📌 Pineado · 1.er juego",
+    "rolePinnedMain": "📌 Pineado · Principal",
+    "manualGameNote": "Juego pineado manual (sin ficha BGG)",
+    "pinnedBadgeCount": "📌 {count} pineados"
   }
 }
