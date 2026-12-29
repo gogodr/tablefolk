@@ -27,6 +27,7 @@ import {
   loadEventEligibleContext,
   serializeEventDetail,
 } from "./shared.js";
+import { loadPinnedGroupGamesMap, normalizePinnedGames } from "../../services/game-import.js";
 
 export async function eventPlanningRoutes(app: FastifyInstance) {
   app.post("/v1/events/:eventId/pick", async (request): Promise<PickResult> => {
@@ -77,7 +78,14 @@ export async function eventPlanningRoutes(app: FastifyInstance) {
     const body = sessionPlanSchema.parse(request.body ?? {});
 
     const ctx = await loadEventEligibleContext(eventId, user.id, body.playerCount);
-    if (ctx.headcount <= 0 || ctx.isEmpty) {
+    const effectivePins = body.pinnedGames !== undefined
+      ? await normalizePinnedGames(body.pinnedGames)
+      : ctx.pinnedGames;
+    const effectivePinsMap = body.pinnedGames !== undefined
+      ? await loadPinnedGroupGamesMap(effectivePins)
+      : ctx.pinnedGamesMap;
+
+    if (ctx.headcount <= 0 || (ctx.isEmpty && effectivePins.length === 0)) {
       return {
         status: ctx.isEmpty ? "empty" : "no_match",
         lineup: [],
@@ -97,6 +105,8 @@ export async function eventPlanningRoutes(app: FastifyInstance) {
       mechanicsAffinity: body.mechanicsAffinity,
       themeCategory: body.themeCategory,
       recipeId: body.recipeId,
+      pinnedGames: effectivePins,
+      pinnedGamesMap: effectivePinsMap,
     });
   });
 
@@ -106,7 +116,14 @@ export async function eventPlanningRoutes(app: FastifyInstance) {
     const body = sessionPlanSchema.parse(request.body ?? {});
 
     const ctx = await loadEventEligibleContext(eventId, user.id, body.playerCount);
-    if (ctx.headcount <= 0 || ctx.isEmpty) {
+    const effectivePins = body.pinnedGames !== undefined
+      ? await normalizePinnedGames(body.pinnedGames)
+      : ctx.pinnedGames;
+    const effectivePinsMap = body.pinnedGames !== undefined
+      ? await loadPinnedGroupGamesMap(effectivePins)
+      : ctx.pinnedGamesMap;
+
+    if (ctx.headcount <= 0 || (ctx.isEmpty && effectivePins.length === 0)) {
       return { status: ctx.isEmpty ? "empty" : "no_match", options: [] };
     }
 
@@ -118,6 +135,8 @@ export async function eventPlanningRoutes(app: FastifyInstance) {
       excludeBggIds: body.excludeBggIds,
       mechanicsAffinity: body.mechanicsAffinity,
       themeCategory: body.themeCategory,
+      pinnedGames: effectivePins,
+      pinnedGamesMap: effectivePinsMap,
     });
   });
 
@@ -252,14 +271,17 @@ export async function eventPlanningRoutes(app: FastifyInstance) {
 
     const officialLineup: OfficialLineupItem[] = winningOption.lineup.map((slot) => {
       const availableOwner = slot.game.owners?.find((o) => o.isAvailable !== false);
-      const carrier = availableOwner ? availableOwner.displayName : slot.game.owners?.[0]?.displayName;
+      const carrier = slot.carrierDisplayName ?? (availableOwner ? availableOwner.displayName : slot.game.owners?.[0]?.displayName);
+      const isManual = Boolean(slot.isManual || slot.game.bggId <= 0);
       return {
         role: slot.role,
         label: slot.label,
-        bggId: slot.game.bggId,
+        bggId: isManual ? null : slot.game.bggId,
         name: slot.game.name,
         estimatedMinutes: slot.estimatedMinutes,
-        carrierDisplayName: carrier,
+        carrierDisplayName: carrier ?? undefined,
+        isPinned: slot.isPinned,
+        isManual: isManual || undefined,
         expansions: slot.expansions ?? (slot.game.expansions?.map((e) => ({ bggId: e.bggId, name: e.name })) ?? []),
         effectiveWeight: slot.effectiveWeight,
         addedMechanics: slot.addedMechanics,

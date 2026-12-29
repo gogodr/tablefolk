@@ -184,7 +184,7 @@ export function EventsCalendarClient() {
             {event.officialLineup && event.officialLineup.length > 0 && (
               <span className="official-lineup-names">
                 {event.officialLineup.map((s, idx) => (
-                  <span key={s.bggId} className="official-lineup-item">
+                  <span key={`${s.bggId ?? s.name}-${idx}`} className="official-lineup-item">
                     {idx > 0 && " → "}
                     <strong>{s.name}</strong> ({s.label})
                     {s.carrierDisplayName && ` [🎒 ${s.carrierDisplayName}]`}
@@ -539,7 +539,7 @@ export function EventsCalendarClient() {
                 <div style={{ marginTop: "10px", fontSize: "13px" }}>
                   <strong>🎲 Official Lineup:</strong>{" "}
                   {selectedEvent.officialLineup.map((s, idx) => (
-                    <span key={s.bggId}>
+                    <span key={`${s.bggId ?? s.name}-${idx}`}>
                       {idx > 0 && " → "}
                       {s.name} ({s.label})
                     </span>

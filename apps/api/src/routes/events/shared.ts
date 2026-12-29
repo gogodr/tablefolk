@@ -1,7 +1,8 @@
 import { db } from "../../db.js";
 import { forbidden, notFound } from "../../lib/errors.js";
 import { gameDto, groupGames } from "../../lib/serialize.js";
-import type { EventDetail, EventMenuPoll, EventRsvpMember, GroupGame, OfficialLineupItem } from "@tablefolk/contracts";
+import type { EventDetail, EventMenuPoll, EventRsvpMember, GroupGame, OfficialLineupItem, PinnedGame } from "@tablefolk/contracts";
+import { loadPinnedGroupGamesMap } from "../../services/game-import.js";
 
 export const eventInclude = {
   group: { select: { id: true, name: true, creatorId: true } },
@@ -83,6 +84,7 @@ export async function serializeEventDetail(e: any, currentUserId?: string): Prom
     officialPick: e.officialPick ? gameDto(e.officialPick) : null,
     officialPickCarrier: e.officialPickCarrier ?? null,
     officialLineup: (e.officialLineup as unknown as OfficialLineupItem[]) ?? null,
+    pinnedGames: (e.pinnedGames as unknown as PinnedGame[]) ?? [],
     menuPoll: (e.menuPoll as unknown as EventMenuPoll) ?? null,
     playedBggIds,
     playedGames,
@@ -104,6 +106,8 @@ export interface EventEligibleContext {
   headcount: number;
   availableGroupGames: GroupGame[];
   weightsMap: Map<number, number>;
+  pinnedGames: PinnedGame[];
+  pinnedGamesMap: Map<number, GroupGame>;
   isEmpty: boolean;
 }
 
@@ -135,8 +139,13 @@ export async function loadEventEligibleContext(
           .filter((r) => r.status === "ATTENDING")
           .reduce((acc, r) => acc + 1 + (r.guestNames?.length || r.additionalGuests || 0), 0));
 
+  const pinnedGames = Array.isArray(event.pinnedGames)
+    ? (event.pinnedGames as unknown as PinnedGame[])
+    : [];
+  const pinnedGamesMap = await loadPinnedGroupGamesMap(pinnedGames);
+
   if (headcount <= 0) {
-    return { headcount: 0, availableGroupGames: [], weightsMap: new Map(), isEmpty: false };
+    return { headcount: 0, availableGroupGames: [], weightsMap: new Map(), pinnedGames, pinnedGamesMap, isEmpty: false };
   }
 
   const shares = await db().groupShare.findMany({
@@ -153,7 +162,7 @@ export async function loadEventEligibleContext(
   );
 
   if (activeShares.length === 0) {
-    return { headcount, availableGroupGames: [], weightsMap: new Map(), isEmpty: true };
+    return { headcount, availableGroupGames: [], weightsMap: new Map(), pinnedGames, pinnedGamesMap, isEmpty: true };
   }
 
   const interests = await db().gameInterest.findMany({
@@ -180,5 +189,5 @@ export async function loadEventEligibleContext(
     weightsMap.set(game.bggId, 1 + basePoints + expansionPoints);
   }
 
-  return { headcount, availableGroupGames, weightsMap, isEmpty: false };
+  return { headcount, availableGroupGames, weightsMap, pinnedGames, pinnedGamesMap, isEmpty: false };
 }

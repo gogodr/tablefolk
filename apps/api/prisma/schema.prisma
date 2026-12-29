@@ -184,6 +184,7 @@ model Event {
   officialPickBggId Int?
   officialPickCarrier String?
   officialLineup  Json?
+  pinnedGames     Json?
   menuPoll        Json?
   playedBggIds        Int[]       @default([])
   confirmedGuestNames String[]    @default([])
