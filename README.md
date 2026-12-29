@@ -16,7 +16,7 @@ A friendly place to catalog board games, share selected games with a group, and 
 - [📦 Expansion Sharing & Box Management](#-expansion-sharing--granular-box-management)
 - [⭐ BGG Rating, Geek Rank & "Best at" Badges](#-bgg-rating-geek-rank--community-best-at-badges)
 - [🍱 Evening Session Menu Planner](#-evening-session-menu-planner--anti-fatigue-engine)
-  - [🧠 Hierarchy & Anti-Fatigue Rules](#-hierarchy--anti-fatigue-engine) · [☕ Dynamic Setup & Transition Buffers](#-dynamic-setup--intermission-buffers) · [🗳️ 3 Menu Options & 12 Archetype Recipes](#️-3-contrasting-menu-options--12-archetype-recipes-anti-paralysis) · [🎲 Contributor Toggles & Live Archetype Badges](#-contributor-toggles--live-archetype-badges)
+  - [🧠 Hierarchy & Anti-Fatigue Rules](#-hierarchy--anti-fatigue-engine) · [📌 Pinned Games (Must-Play Anchors)](#-pinned-games-must-play-anchors) · [☕ Dynamic Setup & Transition Buffers](#-dynamic-setup--intermission-buffers) · [🗳️ 3 Menu Options & 12 Archetype Recipes](#️-3-contrasting-menu-options--12-archetype-recipes-anti-paralysis) · [🎲 Contributor Toggles & Live Archetype Badges](#-contributor-toggles--live-archetype-badges)
 - [📅 Global Events Calendar](#-global-events-calendar)
 - [📜 Completed Session Timeline & Recap Share](#-completed-session-timeline--recap-share)
 - [🌐 Full Multilingual Support (i18n)](#-full-multilingual-support-i18n)
@@ -125,6 +125,20 @@ To prevent unbalanced sessions (e.g., an intense 60-minute cooperative game bein
 > - **📦 Modular Expansion Selection & Dynamic Weight:** Standalone expansions (e.g. *Rising Sun: Daimyo Box*, *Survive 5-6 Player Mini Expansion*) are excluded as independent picks. Instead, the session planner evaluates playable variants: **Vanilla (base game only)** vs. **Base + Specific Expansions**.
 >   - **Player Extensions (e.g. 5-6p):** Mandatory when table headcount exceeds the base game limit; automatically omitted when headcount fits vanilla to prevent unnecessary components.
 >   - **Content & Gameplay Expansions:** Evaluated dynamically against the session recipe. Playing with expansions computes **effective complexity weight** ($\max(baseWeight, expWeight)$), **adjusted playtime** ($baseTime + \sum expTime$), and surfaces **added mechanics** (e.g. *Catan* + *Cities & Knights* elevates weight from 2.3 to 3.1, adding *Hand Management* and scaling setup buffers from 20m to 25m).
+
+---
+
+### 📌 Pinned Games (Must-Play Anchors)
+
+Have a game the table *must* play tonight (e.g., finishing a half-completed *Exit* box first, or locking *Scooby-Doo* for a themed movie night)? You can optionally pin **1 or more games** when scheduling an event, inside the Event Room, or in a quick Group Game Night session:
+
+* **Three Flexible Sources:**
+  * **Group Catalog:** Pick directly from any game shared in the group.
+  * **Search BGG (Out of Catalog):** Search BoardGameGeek and import metadata/cover art for the session without adding the title to any personal collection or group shelf.
+  * **Manual Entry:** Enter a custom name and estimated duration (e.g., *"Finish Exit: The Cabin — 40m"*), stored directly as JSON in the event/lineup.
+* **Per-Game Order & Carrier:** Choose whether each pinned game runs **1st (Start with this)**, as the **Main Game**, or **Flexible**, and optionally note who is bringing it (`🎒`).
+* **Smart Remainder Filling:** Both the **Single Session Lineup** and all **3 Menu Trio options** include every pinned game, subtract their playtime and transition buffers from `totalMinutes`, and fill the remaining time with eligible group catalog titles.
+* **Non-Blocking Soft Warnings:** If a pinned game's player range doesn't match the event headcount or pushes total duration over the target, Tablefolk surfaces a clear warning without ever blocking the plan.
 
 ---
 
@@ -256,7 +270,7 @@ flowchart LR
 - **BGG Collection Sync & Smart Enrichment**: Connect your BoardGameGeek username with 1-click remembered sync. Imports owned games, expansions, playtimes, player counts, categories, and mechanics. Manual enrichment processes up to 30 games per batch with a cooldown to prevent unrated titles from stalling the queue.
 - **On-Demand Cover Caching & Self-Healing Assets**: High-resolution box art is served locally via `/v1/covers/:bggId`. If an external or played game lacks a cached cover, the backend fetches and caches it on-demand from BGG with visual fallbacks.
 - **Rich Game Detail Modal & Clean Cards**: Keep shelves and tables visually clean while providing deep metadata on tap: high-resolution box art, player counts with expansion support, BGG weight, categories, mechanics chips, multi-paragraph synopsis, credits, and an included expansions showcase.
-- **Session Menu Planner with Mechanics Affinity Slider**: Curate 2 to 5-hour multi-game evenings with dynamic setup and cooldown buffers. Fine-tune selection with the **Mechanics & Style Affinity slider**—steer the table toward a themed night (`🎯 Themed`, e.g., secret roles/social deduction) or maximize variety across genres (`🌈 Variety`).
+- **Session Menu Planner with Mechanics Affinity Slider & Pinned Games**: Curate 2 to 5-hour multi-game evenings with dynamic setup and cooldown buffers. Optionally pin must-play games (from the group catalog, BGG search, or manual entry) in `first`, `main`, or `flexible` slots while the engine fills the remaining time, and fine-tune selection with the **Mechanics & Style Affinity slider**.
 - **Contributor Toggles & Session Archetype Badges**: Dynamically toggle active contributor collections in the draw room, and inspect the matched tabletop archetype recipe (e.g. `🎉 Party Night Express`, `🧠 Euro Engine Heavy`) directly on the result card.
 - **"Want to Play" Wishlist & Weekly Points Refill**: Members allocate voting points to back games they want to see on table. Points accumulate across weeks, reload automatically (+3 points every Monday up to 5 max), and increase the game's odds in the event draw, resetting only upon victory to rotate the library naturally.
 - **Narrative Event Recap & Social Share**: Detailed chronological recap of games tabled, verified attendee roster, and 1-click WhatsApp / Discord summary generator.
@@ -354,6 +368,7 @@ Tablefolk focuses on what happens **around the physical table**: social coordina
 - [x] **⭐ BGG Rating, Geek Rank & Community Consensus**: Display BGG community rating, overall geek rank (`#42 BGG`), and community-recommended player counts ("Best at X") directly on cards and modals with gentle background auto-enrichment and single-game refresh.
 - [x] **📦 Cascaded Expansion Sharing & Modular Session Planning**: Auto-share owned expansions with base games, per-group toggle checkboxes in the share modal, sub-expansion grouping in "All boxes" view, and modular session engine selection (Vanilla vs. Expansions with dynamic BGG complexity weight, duration, and added mechanics).
 - [x] **📺 1-Click Rules Video Links**: Direct YouTube "How to Play" links on the locked official lineup and WhatsApp/Discord shares.
+- [x] **📌 Pinned Must-Play Games**: Optionally pin 1 or more games (from the group catalog, BGG without adding to collections, or manual entry) in Events and quick Game Night sessions, automatically filling the remaining session time across Lineup and 3-Menu Trio options.
 - [ ] **🎲 In-Room Mini-Kit & Animated Meeples** *(Sprint 3 — see [Sprint 3 Spec](docs/roadmap-sprint-3.md))*:
   - Interactive **First-Player Decider** featuring animated meeple avatars.
   - Optional **Turn / AP Timer** (Analysis Paralysis alert) for heavy turns.
